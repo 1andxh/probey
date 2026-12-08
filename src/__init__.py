@@ -49,24 +49,17 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
+is_prod = settings.environment == "production"
+
 app = FastAPI(
     title="Probey",
     lifespan=lifespan,
     description="A lightweight, reliable uptime monitor",
-    openapi_url="/docs/openapi.json",
+    docs_url=None if is_prod else "/docs",
+    redoc_url=None if is_prod else "/redoc",
+    # The viewers only render this schema, so it must be hidden along with them.
+    openapi_url=None if is_prod else "/docs/openapi.json",
 )
-
-
-@app.get("/degug-mail")
-async def debug_mail():
-    return {
-        "server": settings.mail_server,
-        "port": settings.mail_port,
-        "starttls": settings.mail_starttls,
-        "ssl_tls": settings.mail_ssl_tls,
-        "from": settings.mail_from,
-        "username": settings.mail_username,
-    }
 
 
 # exceptions

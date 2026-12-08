@@ -59,8 +59,8 @@ def decode_token(token: str) -> dict | None:
     try:
         return jwt.decode(token, key=JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except jwt.ExpiredSignatureError:
-        logging.warning("Token has expired")
+        logging.info("Token expired")
         return None
     except jwt.PyJWTError as e:
-        logging.exception(e)
+        logging.warning("Rejected token: %s", type(e).__name__)
         return None

@@ -181,7 +181,11 @@ class AuthService:
 
     async def verify_user_account(self, token: str, session: AsyncSession):
         token_data = mail_utils.decode_url_safe_token(
-            token, mail_utils.email_serializer
+            token,
+            mail_utils.email_serializer,
+            token_name="verification",
+            invalid_status=status.HTTP_400_BAD_REQUEST,
+            invalid_detail="Invalid or expired verification link",
         )
         email = token_data.get("email")
         if not email:
@@ -207,7 +211,9 @@ class AuthService:
         self, token: str, password: PasswordResetConfirm, session: AsyncSession
     ):
         token_data = mail_utils.decode_url_safe_token(
-            token, mail_utils.password_reset_serializer
+            token,
+            mail_utils.password_reset_serializer,
+            token_name="password-reset",
         )
         if token_data.get("type") != "password-reset":
             raise HTTPException(
