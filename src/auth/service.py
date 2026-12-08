@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from authlib.integrations.starlette_client import OAuthError
@@ -31,15 +32,42 @@ class AuthService:
         return {"email": user.email, "user_id": str(user.id)}
 
     def generate_token_pair(self, user: User) -> Token:
-        payload = self._build_token_payload(user)
+        return self._create_token_pair(
+            self._build_token_payload(user), session_id=str(uuid.uuid4())
+        )
 
+    def _create_token_pair(self, payload: dict, session_id: str) -> Token:
         access_token = create_access_token(
-            payload, expiry=timedelta(seconds=ACCESS_TOKEN_EXPIRY), refresh=False
+            payload,
+            expiry=timedelta(seconds=ACCESS_TOKEN_EXPIRY),
+            refresh=False,
+            session_id=session_id,
         )
         refresh_token = create_access_token(
-            payload, expiry=timedelta(days=REFRESH_TOKEN_EXPIRY_DAYS), refresh=True
+            payload,
+            expiry=timedelta(days=REFRESH_TOKEN_EXPIRY_DAYS),
+            refresh=True,
+            session_id=session_id,
         )
         return Token(access_token=access_token, refresh_token=refresh_token)
+
+    async def _ensure_not_revoked(self, payload: dict) -> None:
+        jti = payload.get("jti")
+        if not jti:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token payload",
+            )
+
+        # Tokens issued before sessions existed have no sid.
+        sid = payload.get("sid")
+        if await token_blocklist.token_in_blocklist(jti) or (
+            sid and await token_blocklist.session_in_blocklist(sid)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked",
+            )
 
     async def authenticate_user(
         self, email: str, password: str, session: AsyncSession
@@ -68,18 +96,7 @@ class AuthService:
                 detail="Refresh token required",
             )
 
-        jti = payload.get("jti")
-        if not jti:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token payload",
-            )
-
-        if await token_blocklist.token_in_blocklist(jti):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token has been revoked",
-            )
+        await self._ensure_not_revoked(payload)
 
         user_data = payload.get("user") or {}
         email = user_data.get("email")
@@ -94,21 +111,19 @@ class AuthService:
         remaining_ttl = max(
             1, int(payload["exp"] - datetime.now(timezone.utc).timestamp())
         )
-        await token_blocklist.add_token_to_blocklist(jti, expiry=remaining_ttl)
+        await token_blocklist.add_token_to_blocklist(
+            payload["jti"], expiry=remaining_ttl
+        )
 
         new_payload = {"email": email, "user_id": user_id}
 
-        return Token(
-            access_token=create_access_token(user_data=new_payload, refresh=False),
-            refresh_token=create_access_token(
-                user_data=new_payload,
-                expiry=timedelta(days=REFRESH_TOKEN_EXPIRY_DAYS),
-                refresh=True,
-            ),
+        return self._create_token_pair(
+            new_payload, session_id=payload.get("sid") or str(uuid.uuid4())
         )
 
     async def revoke_token(self, token: str) -> dict:
-        payload = decode_token(token)
+        # An expired access token must still be able to end its session.
+        payload = decode_token(token, allow_expired=True)
         if payload is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -120,6 +135,13 @@ class AuthService:
                 1, int(payload["exp"] - datetime.now(timezone.utc).timestamp())
             )
             await token_blocklist.add_token_to_blocklist(jti, token_expiry)
+        sid = payload.get("sid")
+        if sid:
+            # Outlives every refresh token in the session, with a little slack.
+            lifetime = timedelta(days=REFRESH_TOKEN_EXPIRY_DAYS, minutes=1)
+            await token_blocklist.add_session_to_blocklist(
+                sid, expiry=int(lifetime.total_seconds())
+            )
         return {"message": "logged out"}
 
     async def get_current_user(self, token: str, session: AsyncSession) -> User:
@@ -135,6 +157,8 @@ class AuthService:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Access token required",
             )
+
+        await self._ensure_not_revoked(payload)
 
         user_data = payload.get("user") or {}
         email = user_data.get("email")

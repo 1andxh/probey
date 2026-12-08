@@ -50,5 +50,11 @@ class TokenBlockList:
     async def token_in_blocklist(self, jti: str) -> bool:
         return await self.blocklist.get(name=jti) is not None
 
+    async def add_session_to_blocklist(self, sid: str, expiry: int) -> None:
+        await self.add_token_to_blocklist(f"session:{sid}", expiry)
+
+    async def session_in_blocklist(self, sid: str) -> bool:
+        return await self.token_in_blocklist(f"session:{sid}")
+
 
 token_blocklist = TokenBlockList(redis_client)

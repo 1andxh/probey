@@ -41,6 +41,7 @@ def create_access_token(
     user_data: dict,
     expiry: timedelta = timedelta(seconds=ACCESS_TOKEN_EXPIRY),
     refresh: bool = False,
+    session_id: str | None = None,
 ):
     now = datetime.now(timezone.utc)
 
@@ -48,6 +49,8 @@ def create_access_token(
         "user": user_data,
         "exp": now + expiry,
         "jti": str(uuid.uuid4()),
+        # Shared by every token from one login, so logout can revoke them together.
+        "sid": session_id or str(uuid.uuid4()),
         "refresh": refresh,
         "iat": now,
     }
@@ -55,9 +58,14 @@ def create_access_token(
     return jwt.encode(payload=payload, key=JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def decode_token(token: str) -> dict | None:
+def decode_token(token: str, allow_expired: bool = False) -> dict | None:
     try:
-        return jwt.decode(token, key=JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return jwt.decode(
+            token,
+            key=JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"verify_exp": not allow_expired},
+        )
     except jwt.ExpiredSignatureError:
         logging.info("Token expired")
         return None
