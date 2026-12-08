@@ -1,3 +1,4 @@
+import hmac
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -7,7 +8,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
-from src.core.redis import token_blocklist
+from src.core.redis import sign_in_codes, token_blocklist
 from src.mail.utils import mail_utils
 from src.users.models import User
 from src.users.schemas import GoogleUser
@@ -17,6 +18,7 @@ from .schemas import PasswordResetConfirm, Token
 from .utils import (
     ACCESS_TOKEN_EXPIRY,
     REFRESH_TOKEN_EXPIRY_DAYS,
+    challenge_for,
     create_access_token,
     decode_token,
     hash_password,
@@ -200,14 +202,43 @@ class AuthService:
                 detail="Could not retrieve user info from Google",
             )
 
+        challenge = request.session.pop("sign_in_challenge", None)
+        if not challenge:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please start signing in again",
+            )
+
         google_user = GoogleUser(**userinfo)
         user = await oauth_service.handler_google_user(google_user, session)
-        tokens = auth_service.generate_token_pair(user)
+        # get_session commits after the response is sent, which could be too late:
+        # the browser comes straight back with the code, and the user must exist.
+        await session.commit()
 
-        redirect = RedirectResponse(
-            url=f"{settings.frontend_url}/auth/callback?access_token={tokens.access_token}&refresh_token={tokens.refresh_token}"
+        # Tokens never go in the URL: anyone could send someone else a link
+        # containing theirs. The code only works with the browser's verifier.
+        code = await sign_in_codes.create(user.email, challenge)
+        return RedirectResponse(
+            url=f"{settings.frontend_url}/auth/callback?code={code}"
         )
-        return redirect
+
+    async def redeem_sign_in_code(
+        self, code: str, verifier: str, session: AsyncSession
+    ) -> User:
+        invalid = HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This sign-in link is invalid or has expired",
+        )
+        sign_in = await sign_in_codes.redeem(code)
+        if sign_in is None or not hmac.compare_digest(
+            challenge_for(verifier), sign_in["challenge"]
+        ):
+            raise invalid
+
+        user = await service.get_user_by_email(sign_in["email"], session)
+        if user is None:
+            raise invalid
+        return user
 
     async def verify_user_account(self, token: str, session: AsyncSession):
         token_data = mail_utils.decode_url_safe_token(

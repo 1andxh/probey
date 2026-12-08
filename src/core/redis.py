@@ -1,4 +1,7 @@
 
+import json
+import secrets
+
 import redis.asyncio as redis
 
 from src.config import settings
@@ -58,3 +61,32 @@ class TokenBlockList:
 
 
 token_blocklist = TokenBlockList(redis_client)
+
+
+class SignInCodes:
+    """One-time codes that a browser swaps for tokens after signing in with Google."""
+
+    EXPIRY_SECONDS = 60
+
+    def __init__(self, client: redis.Redis):
+        self.client = client
+
+    async def create(self, email: str, challenge: str) -> str:
+        code = secrets.token_urlsafe(32)
+        await self.client.set(
+            name=self._key(code),
+            value=json.dumps({"email": email, "challenge": challenge}),
+            ex=self.EXPIRY_SECONDS,
+        )
+        return code
+
+    async def redeem(self, code: str) -> dict | None:
+        # Read and delete in one step, so a code can't be used twice.
+        value = await self.client.getdel(self._key(code))
+        return json.loads(value) if value else None
+
+    def _key(self, code: str) -> str:
+        return f"sign_in_code:{code}"
+
+
+sign_in_codes = SignInCodes(redis_client)

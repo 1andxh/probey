@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +13,13 @@ from src.users.schemas import UserCreate, UserLogin, UserResponse
 from src.users.service import user_service
 
 from .dependencies import get_current_user
-from .schemas import PasswordResetConfirm, PasswordResetRequest, Token, TokenResponse
+from .schemas import (
+    GoogleExchange,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    Token,
+    TokenResponse,
+)
 from .service import auth_service
 from .utils import oauth
 
@@ -89,13 +95,31 @@ async def reset_password(token: str, password: PasswordResetConfirm, session: _s
 
 # oauth routes
 @auth_router.get("/google")
-async def login_via_google(request: Request):
+async def login_via_google(
+    request: Request,
+    # SHA-256 of a secret that only the browser starting this sign-in knows.
+    challenge: Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{43}$")],
+):
+    request.session["sign_in_challenge"] = challenge
     return await oauth.google.authorize_redirect(request, settings.google_redirect_uri)  # type: ignore
 
 
 @auth_router.get("/callback/google")
 async def google_callback(request: Request, session: _session):
     return await auth_service.oauth_callback(request, session)
+
+
+@auth_router.post("/google/exchange", response_model=TokenResponse)
+async def google_exchange(payload: GoogleExchange, session: _session):
+    user = await auth_service.redeem_sign_in_code(
+        payload.code, payload.verifier, session
+    )
+    tokens = auth_service.generate_token_pair(user)
+    return TokenResponse(
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+        user=UserResponse.model_validate(user),
+    )
 
 
 @auth_router.get("/callback")

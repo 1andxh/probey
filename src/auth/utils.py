@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -35,6 +37,12 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+
+
+def challenge_for(verifier: str) -> str:
+    """The SHA-256 of a verifier, as unpadded base64url (PKCE's S256 method)."""
+    digest = hashlib.sha256(verifier.encode("utf-8")).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
 
 
 def create_access_token(

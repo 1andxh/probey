@@ -15,6 +15,11 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class GoogleExchange(BaseModel):
+    code: str = Field(max_length=128)
+    verifier: str = Field(max_length=128)
+
+
 class PasswordResetRequest(BaseModel):
     email: EmailStr
 
