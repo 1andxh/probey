@@ -3,6 +3,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # Anything but "production" serves the API docs; defaults to the safe side.
+    environment: str = "production"
     database_url: str
     sentry_dsn: str | None = None
     redis_url: str

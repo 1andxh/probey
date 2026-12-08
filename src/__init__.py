@@ -49,11 +49,16 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
+is_prod = settings.environment == "production"
+
 app = FastAPI(
     title="Probey",
     lifespan=lifespan,
     description="A lightweight, reliable uptime monitor",
-    openapi_url="/docs/openapi.json",
+    docs_url=None if is_prod else "/docs",
+    redoc_url=None if is_prod else "/redoc",
+    # The viewers only render this schema, so it must be hidden along with them.
+    openapi_url=None if is_prod else "/docs/openapi.json",
 )
 
 
