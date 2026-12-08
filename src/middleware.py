@@ -18,6 +18,8 @@ def register_middleware(app: FastAPI):
         allow_origins=[
             "http://127.0.0.1:5173",
             "http://localhost:5173",
+            "https://probey.io",
+            "https://www.probey.io",
             settings.frontend_url,
         ],
         allow_credentials=True,  # no cookies
