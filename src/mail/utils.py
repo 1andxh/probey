@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import logging
 from typing import Any
 
@@ -21,6 +23,15 @@ class MailUtils:
 
     def create_password_reset_token(self, data: dict):
         return self.password_reset_serializer.dumps(data)
+
+    @staticmethod
+    def password_fingerprint(hashed_password: str | None) -> str:
+        """Changes whenever the password does, which makes reset links single-use."""
+        return hmac.new(
+            settings.password_reset_secret.encode(),
+            (hashed_password or "").encode(),
+            hashlib.sha256,
+        ).hexdigest()
 
     @staticmethod
     def decode_url_safe_token(

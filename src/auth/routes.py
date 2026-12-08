@@ -72,8 +72,14 @@ async def verify_user(token: str, session: _session):
 
 
 @auth_router.post("/request-password-reset/")
-async def request_password_reset(payload: PasswordResetRequest, service: _service):
-    return await service.send_password_reset(payload)
+async def request_password_reset(
+    payload: PasswordResetRequest, service: _service, session: _session
+):
+    user = await user_service.get_user_by_email(payload.email, session)
+    if user:
+        await service.send_password_reset(user)
+    # Same response either way, so it doesn't reveal which emails have accounts.
+    return {"message": "A link to reset your password has been sent to your mail"}
 
 
 @auth_router.post("/reset-password/{token}")

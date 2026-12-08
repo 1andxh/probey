@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import Integer, cast, desc, func, select
+from sqlalchemy import Integer, cast, desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,11 +34,18 @@ class UserService:
         user: User,
         new_password: str,
         session: AsyncSession,
-    ) -> User | None:
-        user.hashed_password = new_password
-        await session.flush()
-        await session.refresh(user)
-        return user
+    ) -> bool:
+        # Matching on the old hash means that if two resets race, only one wins.
+        result = await session.execute(
+            update(User)
+            .where(
+                User.id == user.id,
+                User.hashed_password.is_not_distinct_from(user.hashed_password),
+            )
+            .values(hashed_password=new_password)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
 
     async def get_user_by_email(self, email: str, session: AsyncSession) -> User | None:
         return await self._get_user_by_email(email, session)

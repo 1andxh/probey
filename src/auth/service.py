@@ -233,16 +233,22 @@ class AuthService:
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Could not veirfy user"
             )
 
+        link_used = HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reset link is invalid or has already been used",
+        )
+        if token_data.get("pwd") != mail_utils.password_fingerprint(
+            user.hashed_password
+        ):
+            raise link_used
+
         if password.new_password != password.confirm_new_password:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Passwords do not match"
             )
         password_hash = hash_password(password.new_password)
-        await service._reset_password(
-            user,
-            password_hash,
-            session,
-        )
+        if not await service._reset_password(user, password_hash, session):
+            raise link_used
         return ({"message": "Password reset successful"},)
 
 

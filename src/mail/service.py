@@ -3,7 +3,6 @@ from urllib.parse import quote
 
 from fastapi import BackgroundTasks
 
-from src.auth.schemas import PasswordResetRequest
 from src.config import settings
 from src.core.logger import logger
 from src.templates import templates
@@ -48,9 +47,13 @@ class MailService:
 
         self.bg_task.add_task(mail_logging)
 
-    async def send_password_reset(self, email: PasswordResetRequest):
+    async def send_password_reset(self, user: User):
         token = mail_utils.create_password_reset_token(
-            data={"email": email.email, "type": "password-reset"}
+            data={
+                "email": user.email,
+                "type": "password-reset",
+                "pwd": mail_utils.password_fingerprint(user.hashed_password),
+            }
         )
         safe_token = quote(token, safe="")
         reset_link = f"{settings.frontend_url}/reset-password/{safe_token}"
@@ -64,11 +67,9 @@ class MailService:
         )
 
         message = create_message(
-            recipients=[email.email],
+            recipients=[user.email],
             subject="Reset Password - Probey",
             body=html_content,
         )
 
         self.bg_task.add_task(mail.send_message, message)
-
-        return {"message": "A link to reset your password has been sent to your mail"}
