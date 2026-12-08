@@ -1,12 +1,12 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import FastAPI
 
 from src.auth.routes import auth_router
 from src.config import settings
 from src.core.health import health
+from src.core.public_http import public_only_client
 
 # from src.core.sentry import sentry
 from src.core.worker import worker
@@ -31,7 +31,7 @@ from .middleware import register_middleware
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    client = httpx.AsyncClient()
+    client = public_only_client()
     app.state.http_client = client
 
     task = asyncio.create_task(worker(client, app))

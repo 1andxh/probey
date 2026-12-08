@@ -1,8 +1,8 @@
 import time
 
-import httpx
 from fastapi import Request
 
+from ..core.public_http import BlockedAddress, public_only_client
 from ..core.redis import rate_limiter
 from ..exceptions import InvalidURL, RateLimitExceeded
 from .utils import normalize_public_url
@@ -19,7 +19,7 @@ async def get_quick_check(req: Request, url: str):
     if not clean_url:
         raise InvalidURL
 
-    async with httpx.AsyncClient() as client:
+    async with public_only_client() as client:
         start_time = time.perf_counter()
         try:
             response = await client.get(clean_url, timeout=5)
@@ -31,5 +31,7 @@ async def get_quick_check(req: Request, url: str):
                 "latency_ms": latency,
                 "is_up": response.status_code < 400,
             }
+        except BlockedAddress:
+            raise InvalidURL
         except Exception as e:
             return {"url": clean_url, "is_up": False, "error": str(e)}
