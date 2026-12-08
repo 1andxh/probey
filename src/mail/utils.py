@@ -2,7 +2,7 @@ import logging
 from typing import Any
 
 from fastapi import HTTPException, status
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from itsdangerous import BadData, SignatureExpired, URLSafeTimedSerializer
 
 from src.config import settings
 
@@ -24,20 +24,27 @@ class MailUtils:
 
     @staticmethod
     def decode_url_safe_token(
-        token: str, serializer: URLSafeTimedSerializer, max_age: int = 3600
+        token: str,
+        serializer: URLSafeTimedSerializer,
+        max_age: int = 3600,
+        *,
+        token_name: str = "email",
+        invalid_status: int = status.HTTP_401_UNAUTHORIZED,
+        invalid_detail: str = "Could not verify token",
     ) -> dict[str, Any]:
         try:
             token_data = serializer.loads(token, max_age=max_age)
             return token_data
         except SignatureExpired:
+            logging.info("Expired %s token", token_name)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired"
             )
-        except BadSignature as e:
-            logging.error(str(e))
+        except BadData as e:
+            logging.warning("Rejected %s token: %s", token_name, type(e).__name__)
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Could not verify token",
+                status_code=invalid_status,
+                detail=invalid_detail,
             )
 
 
