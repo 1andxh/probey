@@ -99,9 +99,10 @@ class OAuthService:
             return exsting
 
         email_user = await user_service.get_user_by_email(google_user.email, session)
+        if email_user and not email_user.is_verified:
+            return await self._take_over(email_user, google_user, session)
         if email_user:
             email_user.google_sub = google_user.google_sub
-            email_user.is_verified = True
             email_user.auth_provider = "google"
 
             await session.flush()
@@ -121,6 +122,43 @@ class OAuthService:
         await session.flush()
         await session.refresh(new_user)
         return new_user
+
+    async def _take_over(
+        self, unverified: User, google_user: GoogleUser, session: AsyncSession
+    ) -> User:
+        """Replaces an unverified account with one for the email's real owner.
+
+        Anyone can register with someone else's email, so whoever made the account may
+        know its password and hold tokens for it. A new id makes both useless.
+        """
+        email = unverified.email
+        unverified.email = f"{unverified.id}@replaced.invalid"
+        await session.flush()
+
+        user = User(
+            email=email,
+            name=google_user.name,
+            google_sub=google_user.google_sub,
+            is_verified=True,
+            auth_provider="google",
+            hashed_password=None,
+            role=unverified.role,
+            is_active=unverified.is_active,
+        )
+        session.add(user)
+        await session.flush()
+
+        # Accounts from before emails were verified may have monitors.
+        await session.execute(
+            update(Monitor)
+            .where(Monitor.owner_id == unverified.id)
+            .values(owner_id=user.id)
+            .execution_options(synchronize_session=False)
+        )
+        await session.delete(unverified)
+        await session.flush()
+        await session.refresh(user)
+        return user
 
 
 oauth_service = OAuthService()

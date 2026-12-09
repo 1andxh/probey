@@ -73,7 +73,12 @@ class AuthService:
         self, email: str, password: str, session: AsyncSession
     ) -> User:
         user = await service._get_user_by_email(email, session)
-        if user is None or not verify_password(password, user.hashed_password):
+        # Accounts that sign in with Google have no password.
+        if (
+            user is None
+            or user.hashed_password is None
+            or not verify_password(password, user.hashed_password)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
@@ -170,7 +175,8 @@ class AuthService:
             )
 
         user = await service.get_user_by_email(email, session)
-        if user is None:
+        # The id too, since an email can move to a new account: see _take_over.
+        if user is None or str(user.id) != user_data.get("user_id"):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User not found",
